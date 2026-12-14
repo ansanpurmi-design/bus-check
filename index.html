@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>버스 노선가혹도 현장 기록기 v2</title>
+  <title>버스 노선가혹도 현장 기록기</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -42,6 +42,7 @@
       font-weight: 600;
     }
     .gps-badge.ok { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid #22c55e; }
+    .gps-badge.warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; }
     .gps-badge.err { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #ef4444; }
 
     .card {
@@ -140,9 +141,9 @@
       cursor: pointer;
       white-space: nowrap;
     }
-    .btn-export { background: var(--success); color: #052e16; flex: 1.15; }
+    .btn-export { background: var(--success); color: #052e16; flex: 1.2; }
     .btn-gps { background: #334155; color: #f8fafc; flex: 0.9; }
-    .btn-clear { background: #450a0a; color: #fca5a5; flex: 0.55; }
+    .btn-clear { background: #450a0a; color: #fca5a5; flex: 0.5; }
 
     .log-header {
       display: flex;
@@ -309,8 +310,8 @@
     </div>
 
     <div class="actions">
-      <button class="btn btn-gps" onclick="startGPS()">📡 GPS 재연결</button>
-      <button class="btn btn-export" onclick="exportCSV()">📥 엑셀(CSV) 저장</button>
+      <button class="btn btn-gps" onclick="startGPS(true)">📡 GPS 재연결</button>
+      <button class="btn btn-export" onclick="exportExcel()">📥 엑셀(.xlsx) 저장</button>
       <button class="btn btn-clear" onclick="clearAll()">초기화</button>
     </div>
 
@@ -369,7 +370,27 @@
       });
     });
 
-    function startGPS() {
+    function handlePosition(pos, isFallback) {
+      const c = pos.coords;
+      currentGPS.lat = Number(c.latitude.toFixed(6));
+      currentGPS.lng = Number(c.longitude.toFixed(6));
+      currentGPS.accuracy = Math.round(c.accuracy);
+      currentGPS.speedKmh = c.speed !== null && !isNaN(c.speed) ? Math.round(c.speed * 3.6) : '';
+
+      const badge = document.getElementById('gpsBadge');
+      if (isFallback || currentGPS.accuracy > 50) {
+        badge.textContent = `위치수신 (±${currentGPS.accuracy}m)`;
+        badge.className = 'gps-badge warn';
+      } else {
+        badge.textContent = `GPS 정상 (±${currentGPS.accuracy}m)`;
+        badge.className = 'gps-badge ok';
+      }
+      document.getElementById('speedDisplay').textContent =
+        currentGPS.speedKmh !== '' ? `${currentGPS.speedKmh} km/h` : '측정중';
+      document.getElementById('accDisplay').textContent = `±${currentGPS.accuracy}m`;
+    }
+
+    function startGPS(highAcc = true) {
       const badge = document.getElementById('gpsBadge');
       if (!navigator.geolocation) {
         badge.textContent = 'GPS 미지원';
@@ -377,29 +398,29 @@
         return;
       }
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-      badge.textContent = 'GPS 수신 중...';
+      badge.textContent = highAcc ? 'GPS 수신 중...' : '위치 보완 중...';
       badge.className = 'gps-badge';
 
       watchId = navigator.geolocation.watchPosition(
-        pos => {
-          const c = pos.coords;
-          currentGPS.lat = c.latitude.toFixed(6);
-          currentGPS.lng = c.longitude.toFixed(6);
-          currentGPS.accuracy = Math.round(c.accuracy);
-          currentGPS.speedKmh = c.speed !== null && !isNaN(c.speed) ? Math.round(c.speed * 3.6) : '';
-
-          badge.textContent = `GPS 정상 (±${currentGPS.accuracy}m)`;
-          badge.className = 'gps-badge ok';
-          document.getElementById('speedDisplay').textContent =
-            currentGPS.speedKmh !== '' ? `${currentGPS.speedKmh} km/h` : '측정중';
-          document.getElementById('accDisplay').textContent = `±${currentGPS.accuracy}m`;
-        },
+        pos => handlePosition(pos, !highAcc),
         err => {
-          badge.textContent = 'GPS 차단/오류';
-          badge.className = 'gps-badge err';
-          document.getElementById('accDisplay').textContent = '권한확인';
+          if (err.code === 1) {
+            badge.textContent = '위치 권한 차단';
+            badge.className = 'gps-badge err';
+            document.getElementById('accDisplay').textContent = '브라우저허용필요';
+          } else if (highAcc) {
+            startGPS(false);
+          } else {
+            badge.textContent = '신호 약함(실내)';
+            badge.className = 'gps-badge warn';
+            document.getElementById('accDisplay').textContent = '실외이동필요';
+          }
         },
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        {
+          enableHighAccuracy: highAcc,
+          maximumAge: 2000,
+          timeout: highAcc ? 8000 : 12000
+        }
       );
     }
 
@@ -422,9 +443,9 @@
         loadMode,
         severity: selectedSeverity,
         speed: currentGPS.speedKmh !== '' ? currentGPS.speedKmh : '',
-        lat: currentGPS.lat || '미수신',
-        lng: currentGPS.lng || '미수신',
-        accuracy: currentGPS.accuracy || '',
+        lat: currentGPS.lat !== '' ? currentGPS.lat : '미수신',
+        lng: currentGPS.lng !== '' ? currentGPS.lng : '미수신',
+        accuracy: currentGPS.accuracy !== '' ? currentGPS.accuracy : '',
         memo: memoEl.value.trim()
       };
 
@@ -486,7 +507,186 @@
       return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     }
 
-    function exportCSV() {
+    // 내장 정식 엑셀(.xlsx) 생성기 (오프라인 100% 작동)
+    function crc32(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let j = 0; j < 8; j++) {
+          crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+        }
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function colLetter(n) {
+      let s = '';
+      while (n >= 0) {
+        s = String.fromCharCode((n % 26) + 65) + s;
+        n = Math.floor(n / 26) - 1;
+      }
+      return s;
+    }
+
+    function xmlEscape(val) {
+      return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    function buildXlsxBlob(rows) {
+      const encoder = new TextEncoder();
+
+      const colWidths = [7, 20, 12, 11, 16, 12, 14, 16, 16, 11, 14, 13, 13, 13, 28];
+      const colsXml = '<cols>' + colWidths.map((w, idx) =>
+        `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`
+      ).join('') + '</cols>';
+
+      const sheetRowsXml = rows.map((row, rIdx) => {
+        const rNum = rIdx + 1;
+        const cells = row.map((val, cIdx) => {
+          const ref = `${colLetter(cIdx)}${rNum}`;
+          if (val === '' || val === null || val === undefined) {
+            return `<c r="${ref}"/>`;
+          }
+          if (typeof val === 'number' && !isNaN(val)) {
+            return `<c r="${ref}" t="n"><v>${val}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(val)}</t></is></c>`;
+        }).join('');
+        return `<row r="${rNum}">${cells}</row>`;
+      }).join('');
+
+      const files = [
+        {
+          name: '[Content_Types].xml',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`
+        },
+        {
+          name: '_rels/.rels',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`
+        },
+        {
+          name: 'xl/workbook.xml',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="노선가혹도_측정기록" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`
+        },
+        {
+          name: 'xl/_rels/workbook.xml.rels',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`
+        },
+        {
+          name: 'xl/styles.xml',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="1"><font><sz val="11"/><name val="맑은 고딕"/></font></fonts>
+  <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
+</styleSheet>`
+        },
+        {
+          name: 'xl/worksheets/sheet1.xml',
+          data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  ${colsXml}
+  <sheetData>${sheetRowsXml}</sheetData>
+</worksheet>`
+        }
+      ];
+
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+
+      for (const f of files) {
+        const nameBytes = encoder.encode(f.name);
+        const dataBytes = encoder.encode(f.data);
+        const crc = crc32(dataBytes);
+
+        const localHeader = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(localHeader.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint16(8, 0, true);
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, dataBytes.length, true);
+        lv.setUint32(22, dataBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localHeader.set(nameBytes, 30);
+
+        localParts.push(localHeader, dataBytes);
+
+        const centralHeader = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(centralHeader.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataBytes.length, true);
+        cv.setUint32(24, dataBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        centralHeader.set(nameBytes, 46);
+
+        centralParts.push(centralHeader);
+        offset += localHeader.length + dataBytes.length;
+      }
+
+      const centralSize = centralParts.reduce((sum, p) => sum + p.length, 0);
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, files.length, true);
+      ev.setUint16(10, files.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob(
+        [...localParts, ...centralParts, eocd],
+        { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+      );
+    }
+
+    function exportExcel() {
       if (logs.length === 0) {
         alert('내보낼 기록이 없습니다.');
         return;
@@ -497,7 +697,7 @@
         '통과속도(km/h)', '위도', '경도', 'GPS정확도(m)', '메모'
       ];
       const ordered = [...logs].reverse();
-      const rows = ordered.map((item, i) => [
+      const dataRows = ordered.map((item, i) => [
         i + 1,
         item.timestamp,
         item.company,
@@ -507,16 +707,15 @@
         item.seat,
         item.type,
         item.loadMode,
-        item.severity,
-        item.speed,
-        item.lat,
-        item.lng,
-        item.accuracy,
+        Number(item.severity),
+        item.speed !== '' ? Number(item.speed) : '',
+        typeof item.lat === 'number' ? item.lat : item.lat,
+        typeof item.lng === 'number' ? item.lng : item.lng,
+        item.accuracy !== '' ? Number(item.accuracy) : '',
         item.memo
-      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+      ]);
 
-      const csvContent = '\uFEFF' + headers.join(',') + '\n' + rows.join('\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const blob = buildXlsxBlob([headers, ...dataRows]);
       const url = URL.createObjectURL(blob);
 
       const now = new Date();
@@ -525,7 +724,7 @@
       const comp = clean(document.getElementById('companySelect').value || '운수사');
       const route = clean(document.getElementById('routeInput').value.trim() || '노선');
       const obs = clean(document.getElementById('observerInput').value.trim() || '조사자');
-      const filename = `노선가혹도_${comp}_${route}_${obs}_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+      const filename = `노선가혹도_${comp}_${route}_${obs}_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.xlsx`;
 
       const a = document.createElement('a');
       a.href = url;
@@ -533,7 +732,8 @@
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast('엑셀(.xlsx) 파일 저장 완료');
     }
 
     let toastTimer;
@@ -542,12 +742,12 @@
       t.textContent = msg;
       t.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
     }
 
     loadSettings();
     renderLogs();
-    startGPS();
+    startGPS(true);
   </script>
 </body>
 </html>

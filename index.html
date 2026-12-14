@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+html_content = """<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>버스 노선가혹도 현장 기록기</title>
+  <title>버스 노선가혹도 현장 기록기 v2</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -32,9 +32,9 @@
       align-items: center;
       margin-bottom: 10px;
     }
-    h1 { font-size: 1.15rem; margin: 0; font-weight: 700; }
+    h1 { font-size: 1.12rem; margin: 0; font-weight: 700; }
     .gps-badge {
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       padding: 4px 10px;
       border-radius: 999px;
       background: #334155;
@@ -51,24 +51,32 @@
       padding: 12px;
       margin-bottom: 10px;
     }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .row > * { flex: 1; min-width: 110px; }
-    label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr 1fr;
+      gap: 8px;
+    }
+    label { display: block; font-size: 0.74rem; color: var(--muted); margin-bottom: 4px; }
     input[type="text"], select {
       width: 100%;
-      padding: 9px 10px;
+      padding: 8px 9px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: #0f172a;
       color: var(--text);
-      font-size: 0.92rem;
+      font-size: 0.9rem;
     }
     .live-bar {
       display: flex;
       justify-content: space-between;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       color: var(--muted);
-      margin-top: 8px;
+      margin-top: 9px;
       padding-top: 8px;
       border-top: 1px solid var(--border);
     }
@@ -174,6 +182,7 @@
       padding: 4px 8px;
       font-size: 0.75rem;
       cursor: pointer;
+      flex-shrink: 0;
     }
     #toast {
       position: fixed;
@@ -204,20 +213,49 @@
     </header>
 
     <div class="card">
-      <div class="row">
+      <div class="grid-3">
+        <div>
+          <label for="companySelect">운수사</label>
+          <select id="companySelect">
+            <option value="경남여객">경남여객</option>
+            <option value="경진여객">경진여객</option>
+            <option value="명성운수">명성운수</option>
+            <option value="기타">기타</option>
+          </select>
+        </div>
         <div>
           <label for="routeInput">노선번호</label>
-          <input type="text" id="routeInput" value="5002" placeholder="예: 5002A" />
+          <input type="text" id="routeInput" value="5002" placeholder="예: 7770" />
         </div>
         <div>
           <label for="dirSelect">주행방향</label>
           <select id="dirSelect">
-            <option value="상행(용인→강남)">상행 (용인→강남)</option>
-            <option value="하행(강남→용인)">하행 (강남→용인)</option>
+            <option value="상행(기점→서울)">상행 (→서울)</option>
+            <option value="하행(서울→기점)">하행 (→기점)</option>
             <option value="차고지·회차">차고지·회차</option>
           </select>
         </div>
       </div>
+
+      <div class="grid-2" style="margin-top: 8px;">
+        <div>
+          <label for="observerInput">조사자 (동시측정 구분)</label>
+          <input type="text" id="observerInput" placeholder="예: 조사자1 (이름)" />
+        </div>
+        <div>
+          <label for="seatSelect">탑승 위치</label>
+          <select id="seatSelect">
+            <option value="1층 전방">1층 전방 (운전석 부근)</option>
+            <option value="1층 중문">1층 중문 (하부·도어)</option>
+            <option value="1층 후방">1층 후방</option>
+            <option value="2층 전방">2층 전방</option>
+            <option value="2층 중앙">2층 중앙</option>
+            <option value="2층 후방">2층 후방</option>
+            <option value="추종차량">추종차량</option>
+          </select>
+        </div>
+      </div>
+
       <div class="live-bar">
         <span>시각: <strong id="clockDisplay">--:--:--</strong></span>
         <span>속도: <strong id="speedDisplay">0 km/h</strong></span>
@@ -226,7 +264,7 @@
     </div>
 
     <div class="card">
-      <label>가혹도 등급 (기본 3점 · 터치 후 아래 유형 클릭)</label>
+      <label>가혹도 등급 (기본 3점 · 선택 후 아래 유형 터치)</label>
       <div class="severity-group" id="sevGroup">
         <button class="sev-btn" data-val="1">1점<span>경미</span></button>
         <button class="sev-btn" data-val="2">2점<span>보통</span></button>
@@ -236,7 +274,7 @@
       </div>
       <div style="margin-top: 10px;">
         <label for="memoInput">간단 메모 (선택 · 기록 후 자동 비움)</label>
-        <input type="text" id="memoInput" placeholder="예: 둔전역 앞, 바텀아웃, 중문 소음" />
+        <input type="text" id="memoInput" placeholder="예: 정류장 진입부, 바텀아웃, 중문 소음" />
       </div>
     </div>
 
@@ -287,19 +325,36 @@
   <div id="toast">기록 완료</div>
 
   <script>
-    const STORAGE_KEY = 'bus_harshness_logs_v1';
-    let logs = [];
-    try {
-      logs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    } catch (e) {
-      logs = [];
-    }
+    const STORAGE_KEY = 'bus_harshness_logs_v2';
+    const SETTINGS_KEY = 'bus_harshness_settings_v2';
+    let logs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
     let selectedSeverity = 3;
     let currentGPS = { lat: '', lng: '', speedKmh: '', accuracy: '' };
     let watchId = null;
-    let toastTimer = null;
 
-    // 1. 실시간 시계
+    // 설정 불러오기 및 자동 저장
+    const settingIds = ['companySelect', 'routeInput', 'dirSelect', 'observerInput', 'seatSelect'];
+    function loadSettings() {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      settingIds.forEach(id => {
+        if (saved[id] !== undefined) {
+          document.getElementById(id).value = saved[id];
+        }
+      });
+    }
+    function saveSettings() {
+      const data = {};
+      settingIds.forEach(id => {
+        data[id] = document.getElementById(id).value;
+      });
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+    }
+    settingIds.forEach(id => {
+      document.getElementById(id).addEventListener('change', saveSettings);
+      document.getElementById(id).addEventListener('input', saveSettings);
+    });
+
+    // 시계 업데이트
     function updateClock() {
       const now = new Date();
       document.getElementById('clockDisplay').textContent = now.toTimeString().slice(0, 8);
@@ -307,7 +362,7 @@
     setInterval(updateClock, 500);
     updateClock();
 
-    // 2. 가혹도 등급 선택
+    // 등급 버튼 선택
     document.querySelectorAll('.sev-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.sev-btn').forEach(b => b.classList.remove('active'));
@@ -316,100 +371,65 @@
       });
     });
 
-    // 3. 토스트 알림
-    function showToast(msg, isError = false) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.style.background = isError ? '#ef4444' : '#22c55e';
-      el.style.color = isError ? '#fff' : '#052e16';
-      el.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
-    }
-
-    // 4. GPS 연결 및 추적
-    function setGpsBadge(text, state) {
-      const badge = document.getElementById('gpsBadge');
-      badge.textContent = text;
-      badge.className = 'gps-badge' + (state ? ' ' + state : '');
-    }
-
+    // GPS 실시간 추적
     function startGPS() {
+      const badge = document.getElementById('gpsBadge');
       if (!navigator.geolocation) {
-        setGpsBadge('GPS 미지원', 'err');
-        showToast('이 브라우저는 GPS를 지원하지 않습니다.', true);
+        badge.textContent = 'GPS 미지원';
+        badge.className = 'gps-badge err';
         return;
       }
-
-      if (watchId !== null) {
-        navigator.geolocation.clearWatch(watchId);
-        watchId = null;
-      }
-
-      setGpsBadge('GPS 수신중...', '');
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      badge.textContent = 'GPS 수신 중...';
+      badge.className = 'gps-badge';
 
       watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const { latitude, longitude, speed, accuracy } = pos.coords;
-          const speedKmh = (speed !== null && !isNaN(speed) && speed >= 0)
-            ? Math.round(speed * 3.6)
-            : 0;
-          const accRounded = Math.round(accuracy);
+        pos => {
+          const c = pos.coords;
+          currentGPS.lat = c.latitude.toFixed(6);
+          currentGPS.lng = c.longitude.toFixed(6);
+          currentGPS.accuracy = Math.round(c.accuracy);
+          currentGPS.speedKmh = c.speed !== null && !isNaN(c.speed) ? Math.round(c.speed * 3.6) : '';
 
-          currentGPS = {
-            lat: latitude.toFixed(6),
-            lng: longitude.toFixed(6),
-            speedKmh: speedKmh,
-            accuracy: accRounded
-          };
-
-          setGpsBadge('GPS 연결됨', 'ok');
-          document.getElementById('speedDisplay').textContent = `${speedKmh} km/h`;
-          document.getElementById('accDisplay').textContent = `±${accRounded}m`;
+          badge.textContent = `GPS 정상 (±${currentGPS.accuracy}m)`;
+          badge.className = 'gps-badge ok';
+          document.getElementById('speedDisplay').textContent =
+            currentGPS.speedKmh !== '' ? `${currentGPS.speedKmh} km/h` : '측정중';
+          document.getElementById('accDisplay').textContent = `±${currentGPS.accuracy}m`;
         },
-        (err) => {
-          let errText = 'GPS 오류';
-          if (err.code === 1) errText = '위치 권한 거부됨';
-          else if (err.code === 2) errText = '신호 없음(실외 이동)';
-          else if (err.code === 3) errText = '수신 시간 초과';
-          setGpsBadge(errText, 'err');
-          showToast(errText + ' · 설정 확인 후 재연결', true);
+        err => {
+          badge.textContent = 'GPS 차단/오류';
+          badge.className = 'gps-badge err';
+          document.getElementById('accDisplay').textContent = '권한확인';
         },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 2000,
-          timeout: 15000
-        }
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
       );
     }
 
-    // 5. 이벤트 기록
-    function recordEvent(eventType, loadType) {
+    // 이벤트 기록
+    function recordEvent(type, loadMode) {
       const now = new Date();
-      const dateStr = now.getFullYear() + '-' +
-        String(now.getMonth() + 1).padStart(2, '0') + '-' +
-        String(now.getDate()).padStart(2, '0');
-      const timeStr = now.toTimeString().slice(0, 8);
-
-      const route = document.getElementById('routeInput').value.trim() || '미입력';
-      const direction = document.getElementById('dirSelect').value;
+      const pad = n => String(n).padStart(2, '0');
+      const timestamp = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       const memoEl = document.getElementById('memoInput');
-      const memo = memoEl.value.trim();
 
       const entry = {
-        id: Date.now() + '_' + Math.floor(Math.random() * 1000),
-        date: dateStr,
-        time: timeStr,
-        route: route,
-        direction: direction,
-        eventType: eventType,
-        loadType: loadType,
+        id: Date.now(),
+        timestamp,
+        timeOnly: timestamp.slice(11),
+        company: document.getElementById('companySelect').value,
+        route: document.getElementById('routeInput').value.trim() || '미입력',
+        direction: document.getElementById('dirSelect').value,
+        observer: document.getElementById('observerInput').value.trim() || '미지정',
+        seat: document.getElementById('seatSelect').value,
+        type,
+        loadMode,
         severity: selectedSeverity,
-        lat: currentGPS.lat,
-        lng: currentGPS.lng,
-        speedKmh: currentGPS.speedKmh === '' ? '' : currentGPS.speedKmh,
-        accuracy: currentGPS.accuracy === '' ? '' : currentGPS.accuracy,
-        memo: memo
+        speed: currentGPS.speedKmh !== '' ? currentGPS.speedKmh : '',
+        lat: currentGPS.lat || '미수신',
+        lng: currentGPS.lng || '미수신',
+        accuracy: currentGPS.accuracy || '',
+        memo: memoEl.value.trim()
       };
 
       logs.unshift(entry);
@@ -417,147 +437,136 @@
       renderLogs();
       memoEl.value = '';
 
-      if (navigator.vibrate) {
-        navigator.vibrate(40);
-      }
-      showToast(`${eventType} (${selectedSeverity}점) 기록 완료`);
-    }
-
-    // 6. 저장 및 렌더링
-    function saveLogs() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
-      } catch (e) {
-        showToast('저장 공간이 부족합니다. CSV로 내보내 주세요.', true);
-      }
+      if (navigator.vibrate) navigator.vibrate(40);
+      showToast(`${type} [${selectedSeverity}점] 기록됨`);
     }
 
     function deleteLog(id) {
       logs = logs.filter(item => item.id !== id);
       saveLogs();
       renderLogs();
-      showToast('항목 삭제됨');
     }
 
     function clearAll() {
-      if (logs.length === 0) {
-        showToast('삭제할 기록이 없습니다.', true);
-        return;
+      if (logs.length === 0) return;
+      if (confirm(`기록된 ${logs.length}건을 모두 삭제하시겠습니까?`)) {
+        logs = [];
+        saveLogs();
+        renderLogs();
       }
-      if (!confirm(`총 ${logs.length}건의 기록을 모두 삭제할까요?\n(삭제 전 CSV 저장을 권장합니다)`)) {
-        return;
-      }
-      logs = [];
-      saveLogs();
-      renderLogs();
-      showToast('모든 기록이 초기화되었습니다.');
     }
 
-    function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    function saveLogs() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
     }
 
     function renderLogs() {
-      const listEl = document.getElementById('logList');
+      const list = document.getElementById('logList');
       document.getElementById('countDisplay').textContent = logs.length;
-
       if (logs.length === 0) {
-        listEl.innerHTML = '<div style="text-align:center; color:#64748b; padding:18px 0; font-size:0.84rem;">아직 기록된 항목이 없습니다.</div>';
+        list.innerHTML = '<div style="text-align:center; color:#64748b; padding:16px; font-size:0.85rem;">아직 기록된 구간이 없습니다.</div>';
         return;
       }
-
-      listEl.innerHTML = logs.map((item, idx) => {
-        const num = logs.length - idx;
-        const gpsText = item.lat && item.lng
-          ? `${item.lat}, ${item.lng} · ${item.speedKmh !== '' ? item.speedKmh + 'km/h' : '-'}`
-          : 'GPS 미수신';
-        const memoHtml = item.memo ? `<div class="log-meta" style="color:#cbd5e1;">메모: ${escapeHtml(item.memo)}</div>` : '';
-
-        return `
-          <div class="log-item">
+      list.innerHTML = logs.map(item => `
+        <div class="log-item">
+          <div>
             <div>
-              <div>
-                <span class="tag">#${num}</span>
-                <span class="tag">${item.severity}점</span>
-                <strong>${escapeHtml(item.eventType)}</strong>
-                <span style="color:#94a3b8; font-size:0.75rem;">(${escapeHtml(item.loadType)})</span>
-              </div>
-              <div class="log-meta">${item.time} · ${escapeHtml(item.route)} ${escapeHtml(item.direction)}</div>
-              <div class="log-meta">${gpsText}</div>
-              ${memoHtml}
+              <span class="tag">${item.severity}점</span>
+              <strong>${item.type}</strong>
+              <span style="color:#94a3b8; font-size:0.75rem;">(${item.timeOnly})</span>
             </div>
-            <button class="del-btn" onclick="deleteLog('${item.id}')">삭제</button>
+            <div class="log-meta">
+              ${escapeHtml(item.company)} ${escapeHtml(item.route)} · ${escapeHtml(item.observer)}(${escapeHtml(item.seat)})<br/>
+              ${item.direction} · ${item.speed !== '' ? item.speed + 'km/h' : '속도-'} · ${item.lat}, ${item.lng}
+              ${item.memo ? '<br/>📝 ' + escapeHtml(item.memo) : ''}
+            </div>
           </div>
-        `;
-      }).join('');
+          <button class="del-btn" onclick="deleteLog(${item.id})">삭제</button>
+        </div>
+      `).join('');
     }
 
-    // 7. CSV 내보내기 (엑셀 한글 깨짐 방지 BOM 포함)
-    function csvEscape(val) {
-      const s = String(val === null || val === undefined ? '' : val);
-      return '"' + s.replace(/"/g, '""') + '"';
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     }
 
+    // 엑셀 호환 CSV 내보내기 (UTF-8 BOM)
     function exportCSV() {
       if (logs.length === 0) {
-        showToast('내보낼 기록이 없습니다.', true);
+        alert('내보낼 기록이 없습니다.');
         return;
       }
-
       const headers = [
-        '순번', '일자', '시각', '노선번호', '주행방향',
-        '가혹도유형', '하중특성', '가혹도등급(1~5)',
-        '위도', '경도', '속도(km/h)', 'GPS정확도(m)', '메모'
+        '연번', '기록시각', '운수사', '노선번호', '주행방향',
+        '조사자', '탑승위치', '가혹유형', '주요하중모드', '가혹도등급',
+        '통과속도(km/h)', '위도', '경도', 'GPS정확도(m)', '메모'
       ];
-
-      // 시간순(오래된 것부터) 정렬하여 엑셀 저장
       const ordered = [...logs].reverse();
       const rows = ordered.map((item, i) => [
         i + 1,
-        item.date,
-        item.time,
+        item.timestamp,
+        item.company,
         item.route,
         item.direction,
-        item.eventType,
-        item.loadType,
+        item.observer,
+        item.seat,
+        item.type,
+        item.loadMode,
         item.severity,
+        item.speed,
         item.lat,
         item.lng,
-        item.speedKmh,
         item.accuracy,
         item.memo
-      ].map(csvEscape).join(','));
+      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
 
-      const csvContent = '\uFEFF' + [headers.map(csvEscape).join(','), ...rows].join('\r\n');
+      const csvContent = '\\uFEFF' + headers.join(',') + '\\n' + rows.join('\\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
 
       const now = new Date();
-      const stamp = now.getFullYear() +
-        String(now.getMonth() + 1).padStart(2, '0') +
-        String(now.getDate()).padStart(2, '0') + '_' +
-        String(now.getHours()).padStart(2, '0') +
-        String(now.getMinutes()).padStart(2, '0');
-      const routeName = (document.getElementById('routeInput').value.trim() || 'bus').replace(/[^a-zA-Z0-9가-힣_-]/g, '');
+      const pad = n => String(n).padStart(2, '0');
+      const clean = s => s.replace(/[^a-zA-Z0-9가-힣_-]/g, '');
+      const comp = clean(document.getElementById('companySelect').value || '운수사');
+      const route = clean(document.getElementById('routeInput').value.trim() || '노선');
+      const obs = clean(document.getElementById('observerInput').value.trim() || '조사자');
+      const filename = `노선가혹도_${comp}_${route}_${obs}_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
 
       const a = document.createElement('a');
       a.href = url;
-      a.download = `노선가혹도_${routeName}_${stamp}.csv`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-
-      showToast(`CSV 저장 완료 (${logs.length}건)`);
     }
 
-    // 초기 실행
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+    }
+
+    loadSettings();
     renderLogs();
     startGPS();
   </script>
 </body>
 </html>
+"""
+
+# Fix the unicode escape in python raw/normal string: '\\uFEFF' became literal \uFEFF if escaped, let's fix it to '\uFEFF'
+html_content = html_content.replace("'\\\\uFEFF'", "'\\uFEFF'")
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+# Verify \uFEFF and \n in the generated file
+with open("index.html", "r", encoding="utf-8") as f:
+    content = f.read()
+for line in content.splitlines():
+    if "csvContent" in line:
+        print("CSV line:", line)

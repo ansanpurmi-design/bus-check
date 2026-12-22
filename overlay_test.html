@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>카메라 오버레이 & 플리커 비교 검사</title>
+  <style>
+    body { margin: 0; background: #111; color: #fff; font-family: sans-serif; text-align: center; }
+
+    /* 공통 뷰 영역 (카메라 & 비교 화면) */
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 62vh;
+      overflow: hidden;
+      background: #000;
+    }
+    video, .layer-img {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    #guideImg { opacity: 0.35; pointer-events: none; }
+
+    /* 현재 어떤 사진인지 표시하는 상단 배지 */
+    #statusBadge {
+      position: absolute;
+      top: 12px; left: 12px;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: bold;
+      background: rgba(0, 0, 0, 0.7);
+      z-index: 10;
+    }
+    .badge-ref { border: 2px solid #29b6f6; color: #29b6f6; }
+    .badge-cap { border: 2px solid #00e676; color: #00e676; }
+    .badge-mix { border: 2px solid #ffca28; color: #ffca28; }
+
+    /* 하단 컨트롤 영역 */
+    .controls { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+    button { padding: 10px 14px; font-size: 14px; border-radius: 8px; border: none; cursor: pointer; background: #333; color: #fff; }
+    button:active { opacity: 0.8; }
+    .btn-shot { background: #00c853; font-weight: bold; width: 100%; padding: 14px; font-size: 16px; }
+    .btn-flicker { background: #ff9100; font-weight: bold; color: #111; }
+    .btn-back { background: #555; width: 100%; padding: 12px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- 상단 상태 표시 배지 -->
+  <div class="stage">
+    <div id="statusBadge" class="hidden"></div>
+
+    <!-- [모드 1] 실시간 카메라 + 반투명 가이드 -->
+    <video id="video" autoplay playsinline muted></video>
+    <img id="guideImg" class="layer-img hidden" alt="가이드" />
+
+    <!-- [모드 2] 촬영 후 비교(플리커) 레이어 -->
+    <img id="cmpRefImg" class="layer-img hidden" alt="양품 기준 사진" />
+    <img id="cmpCapImg" class="layer-img hidden" alt="방금 찍은 사진" />
+  </div>
+
+  <!-- [모드 1] 카메라 조작부 -->
+  <div id="cameraControls" class="controls">
+    <div class="row">
+      <label>기준 사진: <input type="file" id="refUpload" accept="image/*" /></label>
+    </div>
+    <div class="row">
+      <span>가이드 투명도:</span>
+      <input type="range" id="opacityRange" min="0" max="0.8" step="0.05" value="0.35" />
+      <button id="toggleGuide">가이드 끄기</button>
+    </div>
+    <button class="btn-shot" id="captureBtn">촬영 및 비교하기</button>
+  </div>
+
+  <!-- [모드 2] 비교(플리커) 조작부 -->
+  <div id="compareControls" class="controls hidden">
+    <div class="row">
+      <button class="btn-flicker" id="flickerBtn">자동 깜빡이 중지</button>
+      <button id="mixBtn">반투명 겹쳐보기</button>
+    </div>
+    <div class="row">
+      <button id="showRefBtn">기준 사진 보기</button>
+      <button id="showCapBtn">촬영 사진 보기</button>
+    </div>
+    <div class="row">
+      <span>깜빡이 속도:</span>
+      <input type="range" id="speedRange" min="200" max="1500" step="100" value="600" />
+      <span id="speedLabel">0.6초</span>
+    </div>
+    <button class="btn-back" id="retakeBtn">다시 촬영하기</button>
+  </div>
+
+  <canvas id="canvas" class="hidden"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const guideImg = document.getElementById('guideImg');
+    const cmpRefImg = document.getElementById('cmpRefImg');
+    const cmpCapImg = document.getElementById('cmpCapImg');
+    const statusBadge = document.getElementById('statusBadge');
+
+    const cameraControls = document.getElementById('cameraControls');
+    const compareControls = document.getElementById('compareControls');
+
+    const refUpload = document.getElementById('refUpload');
+    const opacityRange = document.getElementById('opacityRange');
+    const toggleGuide = document.getElementById('toggleGuide');
+    const captureBtn = document.getElementById('captureBtn');
+
+    const flickerBtn = document.getElementById('flickerBtn');
+    const mixBtn = document.getElementById('mixBtn');
+    const showRefBtn = document.getElementById('showRefBtn');
+    const showCapBtn = document.getElementById('showCapBtn');
+    const speedRange = document.getElementById('speedRange');
+    const speedLabel = document.getElementById('speedLabel');
+    const retakeBtn = document.getElementById('retakeBtn');
+    const canvas = document.getElementById('canvas');
+
+    let flickerTimer = null;
+    let showingRef = false;
+    let hasRef = false;
+
+    // 1. 후면 카메라 켜기
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (err) {
+        alert('카메라 권한이 필요하거나 HTTPS 환경에서 열어야 합니다.\n' + err.message);
+      }
+    }
+    startCamera();
+
+    // 2. 기준 사진 등록
+    refUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      guideImg.src = url;
+      cmpRefImg.src = url;
+      guideImg.classList.remove('hidden');
+      hasRef = true;
+    });
+
+    // 3. 가이드 투명도 & 켜기/끄기
+    opacityRange.addEventListener('input', (e) => {
+      guideImg.style.opacity = e.target.value;
+    });
+    toggleGuide.addEventListener('click', () => {
+      const isHidden = guideImg.classList.contains('hidden');
+      guideImg.classList.toggle('hidden');
+      toggleGuide.textContent = isHidden ? '가이드 끄기' : '가이드 켜기';
+    });
+
+    // 4. 비교 화면 표시 함수
+    function setBadge(text, cls) {
+      statusBadge.textContent = text;
+      statusBadge.className = cls;
+    }
+
+    function showOnly(target) {
+      cmpRefImg.style.opacity = '1';
+      cmpCapImg.style.opacity = '1';
+      if (target === 'ref') {
+        cmpRefImg.classList.remove('hidden');
+        cmpCapImg.classList.add('hidden');
+        setBadge('양품 기준 사진', 'badge-ref');
+        showingRef = true;
+      } else if (target === 'cap') {
+        cmpRefImg.classList.add('hidden');
+        cmpCapImg.classList.remove('hidden');
+        setBadge('방금 찍은 사진', 'badge-cap');
+        showingRef = false;
+      } else if (target === 'mix') {
+        cmpRefImg.classList.remove('hidden');
+        cmpCapImg.classList.remove('hidden');
+        cmpCapImg.style.opacity = '0.5';
+        setBadge('50:50 겹쳐보기', 'badge-mix');
+      }
+    }
+
+    function stopFlicker() {
+      if (flickerTimer) {
+        clearInterval(flickerTimer);
+        flickerTimer = null;
+      }
+      flickerBtn.textContent = '자동 깜빡이 시작';
+    }
+
+    function startFlicker() {
+      if (!hasRef) {
+        alert('먼저 양품 기준 사진을 등록해 주세요.');
+        return;
+      }
+      stopFlicker();
+      flickerBtn.textContent = '자동 깜빡이 중지';
+      const ms = Number(speedRange.value);
+      flickerTimer = setInterval(() => {
+        showOnly(showingRef ? 'cap' : 'ref');
+      }, ms);
+    }
+
+    // 5. 촬영 및 비교 모드 진입
+    captureBtn.addEventListener('click', () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      cmpCapImg.src = canvas.toDataURL('image/jpeg', 0.9);
+
+      // 화면 전환
+      video.classList.add('hidden');
+      guideImg.classList.add('hidden');
+      cameraControls.classList.add('hidden');
+      compareControls.classList.remove('hidden');
+
+      showOnly('cap');
+      if (hasRef) startFlicker(); // 기준 사진이 있으면 즉시 깜빡이 시작
+    });
+
+    // 6. 비교 모드 버튼 이벤트
+    flickerBtn.addEventListener('click', () => {
+      if (flickerTimer) stopFlicker();
+      else startFlicker();
+    });
+
+    mixBtn.addEventListener('click', () => {
+      if (!hasRef) return alert('기준 사진이 없습니다.');
+      stopFlicker();
+      showOnly('mix');
+    });
+
+    showRefBtn.addEventListener('click', () => {
+      if (!hasRef) return alert('기준 사진이 없습니다.');
+      stopFlicker();
+      showOnly('ref');
+    });
+
+    showCapBtn.addEventListener('click', () => {
+      stopFlicker();
+      showOnly('cap');
+    });
+
+    speedRange.addEventListener('input', (e) => {
+      speedLabel.textContent = (e.target.value / 1000).toFixed(1) + '초';
+      if (flickerTimer) startFlicker(); // 속도 즉시 반영
+    });
+
+    // 7. 다시 촬영하기
+    retakeBtn.addEventListener('click', () => {
+      stopFlicker();
+      cmpRefImg.classList.add('hidden');
+      cmpCapImg.classList.add('hidden');
+      statusBadge.classList.add('hidden');
+
+      video.classList.remove('hidden');
+      if (hasRef) guideImg.classList.remove('hidden');
+      cameraControls.classList.remove('hidden');
+      compareControls.classList.add('hidden');
+    });
+  </script>
+</body>
+</html>

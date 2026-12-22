@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>특장차 최종 육안검사 (오버레이 · 플리커 · AI 판정)</title>
+  <style>
+    body { margin: 0; background: #111; color: #fff; font-family: sans-serif; text-align: center; }
+
+    /* 상단 헤더 & API 키 버튼 */
+    .top-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: #000;
+      border-bottom: 1px solid #333;
+      font-size: 13px;
+    }
+    .api-btn {
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 6px;
+      border: 1px solid #555;
+      background: #222;
+      color: #fff;
+      cursor: pointer;
+    }
+    .api-btn.ok { border-color: #00e676; color: #00e676; }
+
+    /* 차종 선택 바 */
+    .model-bar { display: flex; gap: 8px; padding: 8px 10px 4px; background: #141414; }
+    .model-btn {
+      flex: 1; padding: 10px; border-radius: 8px; border: 2px solid #444;
+      background: #252525; color: #ccc; font-size: 14px; font-weight: bold; cursor: pointer;
+    }
+    .model-btn.active { background: #00695c; border-color: #26a69a; color: #fff; }
+
+    /* 검사항목 선택 바 */
+    .item-bar { display: flex; gap: 6px; padding: 6px 8px 8px; background: #1e1e1e; overflow-x: auto; white-space: nowrap; }
+    .item-btn {
+      flex: 1; min-width: 80px; padding: 9px 6px; border-radius: 8px; border: 1px solid #444;
+      background: #2c2c2c; color: #ddd; font-size: 13px; font-weight: bold; cursor: pointer;
+    }
+    .item-btn.active { background: #0288d1; border-color: #29b6f6; color: #fff; }
+
+    /* 카메라 & 비교 뷰 */
+    .stage { position: relative; width: 100%; height: 48vh; overflow: hidden; background: #000; }
+    video, .layer-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    #guideImg { opacity: 0.35; pointer-events: none; }
+
+    #statusBadge {
+      position: absolute; top: 10px; left: 10px; padding: 5px 12px; border-radius: 20px;
+      font-size: 12px; font-weight: bold; background: rgba(0, 0, 0, 0.75); z-index: 10;
+    }
+    .badge-ref { border: 2px solid #29b6f6; color: #29b6f6; }
+    .badge-cap { border: 2px solid #00e676; color: #00e676; }
+    .badge-mix { border: 2px solid #ffca28; color: #ffca28; }
+
+    #missingMsg {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(211, 47, 47, 0.9); color: #fff; padding: 6px 12px;
+      border-radius: 6px; font-size: 12px; z-index: 10; white-space: nowrap;
+    }
+
+    /* 하단 컨트롤 영역 */
+    .controls { padding: 10px 12px 18px; display: flex; flex-direction: column; gap: 8px; }
+    .row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+    button { padding: 9px 13px; font-size: 13px; border-radius: 8px; border: none; cursor: pointer; background: #333; color: #fff; }
+    .btn-shot { background: #00c853; font-weight: bold; width: 100%; padding: 13px; font-size: 16px; }
+    .btn-ai { background: #7c4dff; font-weight: bold; width: 100%; padding: 12px; font-size: 15px; }
+    .btn-flicker { background: #ff9100; font-weight: bold; color: #111; }
+    .btn-back { background: #555; width: 100%; padding: 11px; }
+    .hidden { display: none !important; }
+    .file-label { font-size: 12px; color: #aaa; cursor: pointer; text-decoration: underline; }
+    #aiResultBox { font-size: 13px; text-align: left; }
+  </style>
+</head>
+<body>
+
+  <!-- 상단 헤더 & API 키 설정 -->
+  <div class="top-header">
+    <span><strong>특장차 육안검사 AI</strong></span>
+    <button id="apiKeyBtn" class="api-btn" onclick="setupApiKey()">API 키 설정</button>
+  </div>
+
+  <!-- 1. 차종 선택 바 -->
+  <div class="model-bar" id="modelBar"></div>
+
+  <!-- 2. 검사항목 선택 바 -->
+  <div class="item-bar" id="itemBar"></div>
+
+  <!-- 3. 카메라 & 비교 뷰 -->
+  <div class="stage">
+    <div id="statusBadge" class="hidden"></div>
+    <div id="missingMsg" class="hidden"></div>
+    <video id="video" autoplay playsinline muted></video>
+    <img id="guideImg" class="layer-img hidden" alt="가이드" />
+    <img id="cmpRefImg" class="layer-img hidden" alt="양품 기준 사진" />
+    <img id="cmpCapImg" class="layer-img hidden" alt="방금 찍은 사진" />
+  </div>
+
+  <!-- 4. 카메라 조작부 -->
+  <div id="cameraControls" class="controls">
+    <div class="row">
+      <span>투명도:</span>
+      <input type="range" id="opacityRange" min="0" max="0.8" step="0.05" value="0.35" />
+      <button id="toggleGuide">가이드 끄기</button>
+    </div>
+    <button class="btn-shot" id="captureBtn">촬영 및 비교하기</button>
+    <div class="row">
+      <label class="file-label">
+        임시 기준 사진 선택 (현재 차종·항목용)
+        <input type="file" id="refUpload" accept="image/*" class="hidden" />
+      </label>
+    </div>
+  </div>
+
+  <!-- 5. 비교(플리커) + AI 판정 조작부 -->
+  <div id="compareControls" class="controls hidden">
+    <button class="btn-ai" onclick="runAiInspection()">🤖 AI 자동 판정 (방향 · 누락 · 색상)</button>
+    <div id="aiResultBox"></div>
+
+    <div class="row">
+      <button class="btn-flicker" id="flickerBtn">자동 깜빡이 중지</button>
+      <button id="mixBtn">반투명 겹쳐보기</button>
+    </div>
+    <div class="row">
+      <button id="showRefBtn">기준 사진</button>
+      <button id="showCapBtn">촬영 사진</button>
+      <input type="range" id="speedRange" min="200" max="1500" step="100" value="600" style="width:90px;" />
+      <span id="speedLabel" style="font-size:12px;">0.6초</span>
+    </div>
+    <button class="btn-back" id="retakeBtn">다시 촬영하기</button>
+  </div>
+
+  <canvas id="canvas" class="hidden"></canvas>
+
+  <script>
+    const MODELS = [
+      { id: 'carnival', name: '카니발' },
+      { id: 'staria',   name: '스타리아' }
+    ];
+
+    const CHECK_ITEMS = [
+      { id: 'slope', name: '슬로프',    files: { carnival: 'carnival_slope.jpg', staria: 'staria_slope.jpg' } },
+      { id: 'floor', name: '저상플로어', files: { carnival: 'carnival_floor.jpg', staria: 'staria_floor.jpg' } },
+      { id: 'lock',  name: '고정장치',  files: { carnival: 'carnival_lock.jpg',  staria: 'staria_lock.jpg'  } },
+      { id: 'rail',  name: '안전손잡이', files: { carnival: 'carnival_rail.jpg',  staria: 'staria_rail.jpg'  } }
+    ];
+
+    const apiKeyBtn = document.getElementById('apiKeyBtn');
+    const modelBar = document.getElementById('modelBar');
+    const itemBar = document.getElementById('itemBar');
+    const video = document.getElementById('video');
+    const guideImg = document.getElementById('guideImg');
+    const cmpRefImg = document.getElementById('cmpRefImg');
+    const cmpCapImg = document.getElementById('cmpCapImg');
+    const statusBadge = document.getElementById('statusBadge');
+    const missingMsg = document.getElementById('missingMsg');
+    const cameraControls = document.getElementById('cameraControls');
+    const compareControls = document.getElementById('compareControls');
+    const refUpload = document.getElementById('refUpload');
+    const opacityRange = document.getElementById('opacityRange');
+    const toggleGuide = document.getElementById('toggleGuide');
+    const captureBtn = document.getElementById('captureBtn');
+    const flickerBtn = document.getElementById('flickerBtn');
+    const mixBtn = document.getElementById('mixBtn');
+    const showRefBtn = document.getElementById('showRefBtn');
+    const showCapBtn = document.getElementById('showCapBtn');
+    const speedRange = document.getElementById('speedRange');
+    const speedLabel = document.getElementById('speedLabel');
+    const retakeBtn = document.getElementById('retakeBtn');
+    const aiResultBox = document.getElementById('aiResultBox');
+    const canvas = document.getElementById('canvas');
+
+    let currentModel = MODELS[0];
+    let currentItem = CHECK_ITEMS[0];
+    let customUrls = {};
+    let flickerTimer = null;
+    let showingRef = false;
+    let hasRef = false;
+    let isCompareMode = false;
+
+    // API 키 상태 표시 & 설정
+    function refreshApiKeyBtn() {
+      const hasKey = !!localStorage.getItem('GEMINI_API_KEY');
+      apiKeyBtn.textContent = hasKey ? 'API 키 등록됨' : 'API 키 설정';
+      apiKeyBtn.classList.toggle('ok', hasKey);
+    }
+
+    function setupApiKey() {
+      const current = localStorage.getItem('GEMINI_API_KEY') || '';
+      const input = prompt('Google AI Studio에서 발급받은 무료 Gemini API 키를 입력하세요.\n(비워두고 확인하면 삭제됩니다)', current);
+      if (input === null) return;
+      if (input.trim() === '') localStorage.removeItem('GEMINI_API_KEY');
+      else localStorage.setItem('GEMINI_API_KEY', input.trim());
+      refreshApiKeyBtn();
+    }
+
+    // 1. 후면 카메라 켜기
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (err) {
+        alert('카메라 권한이 필요하거나 HTTPS 환경에서 열어야 합니다.\n' + err.message);
+      }
+    }
+
+    // 2. 버튼 생성
+    function renderModelButtons() {
+      modelBar.innerHTML = '';
+      MODELS.forEach((m) => {
+        const btn = document.createElement('button');
+        btn.className = 'model-btn' + (m.id === currentModel.id ? ' active' : '');
+        btn.textContent = m.name;
+        btn.onclick = () => { currentModel = m; updateSelection(); };
+        modelBar.appendChild(btn);
+      });
+    }
+
+    function renderItemButtons() {
+      itemBar.innerHTML = '';
+      CHECK_ITEMS.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.className = 'item-btn' + (item.id === currentItem.id ? ' active' : '');
+        btn.textContent = item.name;
+        btn.onclick = () => { currentItem = item; updateSelection(); };
+        itemBar.appendChild(btn);
+      });
+    }
+
+    // 3. 차종/항목 변경 시 기준 사진 교체
+    function updateSelection() {
+      renderModelButtons();
+      renderItemButtons();
+      if (isCompareMode) backToCamera();
+
+      const key = `${currentModel.id}_${currentItem.id}`;
+      const defaultFile = currentItem.files[currentModel.id];
+      const targetSrc = customUrls[key] || defaultFile;
+
+      missingMsg.classList.add('hidden');
+      hasRef = false;
+
+      guideImg.onload = () => {
+        hasRef = true;
+        guideImg.classList.remove('hidden');
+        missingMsg.classList.add('hidden');
+      };
+      guideImg.onerror = () => {
+        hasRef = false;
+        guideImg.classList.add('hidden');
+        missingMsg.textContent = `[${currentModel.name} - ${currentItem.name}] ${defaultFile} 없음`;
+        missingMsg.classList.remove('hidden');
+      };
+
+      guideImg.src = targetSrc;
+      cmpRefImg.src = targetSrc;
+    }
+
+    refUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      customUrls[`${currentModel.id}_${currentItem.id}`] = URL.createObjectURL(file);
+      updateSelection();
+      e.target.value = '';
+    });
+
+    opacityRange.addEventListener('input', (e) => { guideImg.style.opacity = e.target.value; });
+    toggleGuide.addEventListener('click', () => {
+      if (!hasRef) return;
+      const isHidden = guideImg.classList.contains('hidden');
+      guideImg.classList.toggle('hidden');
+      toggleGuide.textContent = isHidden ? '가이드 끄기' : '가이드 켜기';
+    });
+
+    // 4. 비교 화면 표시
+    function setBadge(text, cls) {
+      statusBadge.textContent = text;
+      statusBadge.className = cls;
+    }
+
+    function showOnly(target) {
+      cmpRefImg.style.opacity = '1';
+      cmpCapImg.style.opacity = '1';
+      const label = `${currentModel.name} ${currentItem.name}`;
+      if (target === 'ref') {
+        cmpRefImg.classList.remove('hidden');
+        cmpCapImg.classList.add('hidden');
+        setBadge(`${label} - 양품 기준`, 'badge-ref');
+        showingRef = true;
+      } else if (target === 'cap') {
+        cmpRefImg.classList.add('hidden');
+        cmpCapImg.classList.remove('hidden');
+        setBadge(`${label} - 촬영본`, 'badge-cap');
+        showingRef = false;
+      } else if (target === 'mix') {
+        cmpRefImg.classList.remove('hidden');
+        cmpCapImg.classList.remove('hidden');
+        cmpCapImg.style.opacity = '0.5';
+        setBadge(`${label} - 50:50 겹침`, 'badge-mix');
+      }
+    }
+
+    function stopFlicker() {
+      if (flickerTimer) { clearInterval(flickerTimer); flickerTimer = null; }
+      flickerBtn.textContent = '자동 깜빡이 시작';
+    }
+
+    function startFlicker() {
+      if (!hasRef) return alert('현재 차종/항목의 기준 사진이 없습니다.');
+      stopFlicker();
+      flickerBtn.textContent = '자동 깜빡이 중지';
+      flickerTimer = setInterval(() => showOnly(showingRef ? 'cap' : 'ref'), Number(speedRange.value));
+    }
+
+    function backToCamera() {
+      isCompareMode = false;
+      stopFlicker();
+      aiResultBox.innerHTML = '';
+      cmpRefImg.classList.add('hidden');
+      cmpCapImg.classList.add('hidden');
+      statusBadge.classList.add('hidden');
+      video.classList.remove('hidden');
+      if (hasRef) guideImg.classList.remove('hidden');
+      cameraControls.classList.remove('hidden');
+      compareControls.classList.add('hidden');
+    }
+
+    // 5. 촬영 및 비교 진입
+    captureBtn.addEventListener('click', () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      cmpCapImg.src = canvas.toDataURL('image/jpeg', 0.9);
+
+      isCompareMode = true;
+      aiResultBox.innerHTML = '';
+      video.classList.add('hidden');
+      guideImg.classList.add('hidden');
+      missingMsg.classList.add('hidden');
+      cameraControls.classList.add('hidden');
+      compareControls.classList.remove('hidden');
+
+      showOnly('cap');
+      if (hasRef) startFlicker();
+    });
+
+    flickerBtn.addEventListener('click', () => (flickerTimer ? stopFlicker() : startFlicker()));
+    mixBtn.addEventListener('click', () => { if (!hasRef) return alert('기준 사진이 없습니다.'); stopFlicker(); showOnly('mix'); });
+    showRefBtn.addEventListener('click', () => { if (!hasRef) return alert('기준 사진이 없습니다.'); stopFlicker(); showOnly('ref'); });
+    showCapBtn.addEventListener('click', () => { stopFlicker(); showOnly('cap'); });
+    speedRange.addEventListener('input', (e) => {
+      speedLabel.textContent = (e.target.value / 1000).toFixed(1) + '초';
+      if (flickerTimer) startFlicker();
+    });
+    retakeBtn.addEventListener('click', backToCamera);
+
+    // 6. 이미지 -> Base64 변환
+    function imgToBase64(imgEl) {
+      const c = document.createElement('canvas');
+      c.width = imgEl.naturalWidth || 800;
+      c.height = imgEl.naturalHeight || 600;
+      c.getContext('2d').drawImage(imgEl, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+    }
+
+    // 7. Gemini API 비교 판정
+    async function runAiInspection() {
+      if (!hasRef) return alert('비교할 양품 기준 사진이 없습니다.');
+      let apiKey = localStorage.getItem('GEMINI_API_KEY');
+      if (!apiKey) {
+        setupApiKey();
+        apiKey = localStorage.getItem('GEMINI_API_KEY');
+        if (!apiKey) return;
+      }
+
+      aiResultBox.innerHTML = '<div style="padding:8px; color:#ffca28;">AI가 두 사진을 비교 분석 중입니다...</div>';
+
+      try {
+        const refBase64 = imgToBase64(cmpRefImg);
+        const capBase64 = imgToBase64(cmpCapImg);
+
+        const promptText = `
+너는 특장차(${currentModel.name}) 최종 품질검사 AI다.
+첫 번째 이미지는 [양품 기준 사진], 두 번째 이미지는 [실제 촬영 사진]이다.
+검사항목: [${currentItem.name}]
+
+다음 3가지를 중점적으로 비교해 판정해라:
+1. 손잡이/부품 방향: 거꾸로 부착되거나 좌우 반대로 조립되었는가?
+2. 부품 누락: 비상벨, 하차벨, 볼트, 캡 등 작은 부품이 빠졌는가?
+3. 색상 불량: 조명 차이를 제외하고 실제 부품 색상이 양품과 다른가?
+
+반드시 아래 JSON 형식으로만 답해라:
+{
+  "result": "OK 또는 NG",
+  "direction_ok": true,
+  "missing_parts": "누락된 부품명 또는 없음",
+  "color_ok": true,
+  "reason": "불량 사유 한 줄 요약 (정상이면 이상 없음)"
+}`;
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: promptText },
+                { inline_data: { mime_type: 'image/jpeg', data: refBase64 } },
+                { inline_data: { mime_type: 'image/jpeg', data: capBase64 } }
+              ]
+            }],
+            generationConfig: { response_mime_type: 'application/json', temperature: 0.1 }
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || 'API 호출 오류');
+
+        const ai = JSON.parse(data.candidates[0].content.parts[0].text);
+        const color = ai.result === 'OK' ? '#00e676' : '#ff5252';
+
+        aiResultBox.innerHTML = `
+          <div style="border:2px solid ${color}; padding:10px; border-radius:8px; background:#222; line-height:1.5;">
+            <div style="font-size:16px; font-weight:bold; color:${color};">판정 결과: ${ai.result}</div>
+            <div>• 방향 일치: ${ai.direction_ok ? '정상' : '오장착 의심'}</div>
+            <div>• 누락 부품: ${ai.missing_parts}</div>
+            <div>• 색상 일치: ${ai.color_ok ? '정상' : '색상 상이 의심'}</div>
+            <div style="color:#ffca28; margin-top:4px;">요약: ${ai.reason}</div>
+          </div>`;
+      } catch (err) {
+        aiResultBox.innerHTML = `<div style="padding:8px; color:#ff5252;">분석 실패: ${err.message}</div>`;
+      }
+    }
+
+    // 초기화
+    refreshApiKeyBtn();
+    startCamera();
+    updateSelection();
+  </script>
+</body>
+</html>
